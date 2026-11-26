@@ -123,9 +123,9 @@ export const GlobalStrProvider = ({
   const [gs_BaseURL, setBaseURL] = useState('https://wmsapi.condor.dz');
   const [gs_BaseURL_WEB, setBaseURL_WEB] = useState('https://wmsapi.condor.dz');
 
-  const [gs_deliveryReturnAPI, setDeliveryReturnAPI] = useState(
-    'https://mespdamobile.condor.dz/WMSPDANEW',
-  );
+  const [gs_deliveryReturnAPI, setDeliveryReturnAPI] = useState('https://mespdamobile.condor.dz/WMSPDANEW',);
+ // const [gs_deliveryReturnAPI, setDeliveryReturnAPI] = useState('http://192.168.0.197:5038');
+
 
   const [gs_PADURL, setPADURL] = useState('https://mesdownload.condor.dz');
   const [gs_PADURL_WEB, setPADURL_WEB] = useState(

@@ -22,8 +22,8 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useGlobalStr } from '../../GlobalStrContext';
-import { ApiContext, checkSNTraceability } from './api';
-import { ReturnContext, TraceabilityRecord } from './types';
+import { ApiContext, checkSNTraceability, getScannedSNs } from './api';
+import { ReturnContext, ScannedSNRecord } from './types';
 import { EVENT_RETURNED } from './events';
 
 /**
@@ -38,9 +38,8 @@ import { EVENT_RETURNED } from './events';
  *   E - the SN was already returned in this bill    -> inline message, stay
  *   S - the SN is already in stock                  -> inline message, stay
  *
- * The list of the scanned items is kept in the screen on purpose: the real API
- * has no endpoint that returns it. Every successful return appends the scanned
- * SN to the table below, the quantities come from the answer of the save.
+ * The saved SN list comes from GetScannedSNs and is refreshed when this screen
+ * opens, regains focus, or a return is saved.
  */
 export default function DeliveryReturnBillSN({ navigation, route }: any) {
   const params: ReturnContext = useMemo(
@@ -88,7 +87,7 @@ export default function DeliveryReturnBillSN({ navigation, route }: any) {
   const [labelStatus, setLabelStatus] = useState('');
   const [doneQty, setDoneQty] = useState<number>(params.f_doneQty || 0);
   const [planQty, setPlanQty] = useState<number>(params.f_planQty || 0);
-  const [products, setProducts] = useState<TraceabilityRecord[]>([]);
+  const [products, setProducts] = useState<ScannedSNRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [showKeyboard] = useState(false);
 
@@ -105,7 +104,7 @@ export default function DeliveryReturnBillSN({ navigation, route }: any) {
   const doneQtyRef = useRef(params.f_doneQty || 0);
   const planQtyRef = useRef(params.f_planQty || 0);
   // The scanned items, kept in a ref to always be up to date
-  const productsRef = useRef<TraceabilityRecord[]>([]);
+  const productsRef = useRef<ScannedSNRecord[]>([]);
 
   // Keep the quantities of the selected model
   useEffect(() => {
@@ -122,6 +121,55 @@ export default function DeliveryReturnBillSN({ navigation, route }: any) {
    * that stays set when the native focus is lost, which makes every later
    * focus() a no-op. A new native view focuses itself on attach instead.
    */
+
+  // Fetch already-scanned SNs whenever this screen becomes focused (including
+  // its initial mount). This avoids sending the same GET twice on first open.
+  const isMountedRef = useRef(true);
+
+  useEffect(
+    () => () => {
+      isMountedRef.current = false;
+    },
+    [],
+  );
+
+  const refreshScannedSNs = useCallback(async () => {
+    try {
+      const rows = await getScannedSNs(apiCtx, {
+        // The endpoint filters dbo.systemDeliveryCode, which it returns as
+        // sapMainBillCode. f_systemDeliveryCode is instead the delivery/out bill.
+        returnBillCode: params.f_sapMainBillCode || params.f_billCode || '',
+        warehouseCode: params.f_wareCode || gs_wareCode || '',
+        modelCode: params.f_model || '',
+      });
+
+      console.log('[DeliveryReturnBillSN] Scanned SNs', rows);
+      if (isMountedRef.current) {
+        setProducts(rows);
+        productsRef.current = rows;
+      }
+    } catch (err: any) {
+      console.warn('[DeliveryReturnBillSN] load scanned SNs failed', err);
+      // Keep the last list on a transient network failure. A failed refresh
+      // must not make a successfully saved SN disappear from the screen.
+    }
+  }, [
+    apiCtx,
+    params.f_billCode,
+    params.f_sapMainBillCode,
+    params.f_wareCode,
+    params.f_model,
+    gs_wareCode,
+  ]);
+
+  // Refresh the scanned list when the screen regains focus (e.g. after a return
+  // was saved on the confirm / EAN page) so it reflects the latest server state.
+  useFocusEffect(
+    useCallback(() => {
+      refreshScannedSNs();
+      return () => {};
+    }, [refreshScannedSNs]),
+  );
   const refocusSN = useCallback(
     (force = false) => {
       // Never steal the focus from a screen that is already on top
@@ -155,8 +203,7 @@ export default function DeliveryReturnBillSN({ navigation, route }: any) {
   };
 
   /**
-   * Scans back to this page: refresh the quantities and remember the returned
-   * product (the API has no endpoint for the scanned list).
+   * Scans back to this page: refresh the quantities and the server-side list.
    */
   useEffect(() => {
     const returnedSub = DeviceEventEmitter.addListener(
@@ -184,12 +231,17 @@ export default function DeliveryReturnBillSN({ navigation, route }: any) {
             data.sn &&
             !productsRef.current.some(product => product.sn === data.sn)
           ) {
-            const product: TraceabilityRecord = {
+            const product: ScannedSNRecord = {
               sn: data.sn,
               model: data.model || params.f_model || '',
               outBillCode: data.outBillCode || '',
-              sapMainBillCode: data.sapMainBillCode || params.f_billCode || '',
-            } as TraceabilityRecord;
+              sapMainBillCode:
+                data.sapMainBillCode ||
+                params.f_sapMainBillCode ||
+                params.f_billCode ||
+                '',
+              source: '',
+            };
             const list = [...productsRef.current, product];
             productsRef.current = list;
             setProducts(list);
@@ -200,7 +252,40 @@ export default function DeliveryReturnBillSN({ navigation, route }: any) {
                 ? data.actualQty
                 : doneQtyRef.current + 1;
             setDoneQty(doneQtyRef.current);
+          } else if (data.sn && data.alreadySaved) {
+            // The SN was already saved (possibly by another device): make sure
+            // it shows up in the scanned list so the operator sees it.
+            if (
+              !productsRef.current.some(product => product.sn === data.sn)
+            ) {
+              const product: ScannedSNRecord = {
+                sn: data.sn,
+                model: data.model || params.f_model || '',
+                outBillCode: data.outBillCode || '',
+                sapMainBillCode:
+                  data.sapMainBillCode ||
+                  params.f_sapMainBillCode ||
+                  params.f_billCode ||
+                  '',
+                source: '',
+              };
+              const list = [...productsRef.current, product];
+              productsRef.current = list;
+              setProducts(list);
+            }
+            doneQtyRef.current =
+              typeof data.actualQty === 'number'
+                ? data.actualQty
+                : doneQtyRef.current;
+            setDoneQty(doneQtyRef.current);
+          } else if (typeof data.actualQty === 'number') {
+            doneQtyRef.current = data.actualQty;
+            setDoneQty(doneQtyRef.current);
           }
+
+          // Re-fetch the scanned SNs from the server so the local list is
+          // always in sync (another PDA may have saved returns in the meantime).
+          refreshScannedSNs();
         }
         setTxtSN('');
         setLabelError('');
@@ -213,7 +298,12 @@ export default function DeliveryReturnBillSN({ navigation, route }: any) {
         clearTimeout(scanTimer.current);
       }
     };
-  }, [params.f_billCode, params.f_model]);
+  }, [
+    params.f_billCode,
+    params.f_model,
+    params.f_sapMainBillCode,
+    refreshScannedSNs,
+  ]);
 
   // The screen comes back from the confirm / EAN page (saved or not): remount
   // the input once the pop animation has finished. The SN route receives
@@ -411,7 +501,7 @@ export default function DeliveryReturnBillSN({ navigation, route }: any) {
     item,
     index,
   }: {
-    item: TraceabilityRecord;
+    item: ScannedSNRecord;
     index: number;
   }) => {
     return (

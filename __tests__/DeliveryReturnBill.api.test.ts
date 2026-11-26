@@ -15,6 +15,7 @@ import {
   checkSNTraceability,
   confirmReturn,
   getBillModels,
+  getScannedSNs,
   getOperateSign,
   API_PATH,
   lookupByEAN,
@@ -221,6 +222,43 @@ describe("DeliveryReturnBill api (real WMS API)", () => {
     await expect(
       getBillModels(ctx, { sapMainBillCode: "2026062030" })
     ).rejects.toThrow("No model found for this bill in your warehouse");
+  });
+
+  it("gets already-scanned SNs with the three required query parameters", async () => {
+    mockFetch({
+      code: 200,
+      message: "success",
+      data: [
+        {
+          sn: " kle0535030012055 ",
+          model: " 43A4200G ",
+          outBillCode: "1326168354",
+          sapMainBillCode: "2026062030",
+          source: "SQL",
+        },
+      ],
+    });
+
+    const rows = await getScannedSNs(ctx, {
+      returnBillCode: " 2026062030 ",
+      warehouseCode: " DA06-9000 ",
+      modelCode: " 43A4200G ",
+    });
+
+    expect(rows).toEqual([
+      {
+        sn: "KLE0535030012055",
+        model: "43A4200G",
+        outBillCode: "1326168354",
+        sapMainBillCode: "2026062030",
+        source: "SQL",
+      },
+    ]);
+    const url = decodeURIComponent((globalThis as any).fetch.mock.calls[0][0]);
+    expect(url).toContain(`${API_PATH}/GetScannedSNs?`);
+    expect(url).toContain("returnBillCode=2026062030");
+    expect(url).toContain("warehouseCode=DA06-9000");
+    expect(url).toContain("modelCode=43A4200G");
   });
 
   it("maps the traceability of a found SN (result A)", async () => {

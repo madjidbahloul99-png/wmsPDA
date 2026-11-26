@@ -37,6 +37,7 @@ import {
   ReturnBillLine,
   ReturnContext,
   ReturnResult,
+  ScannedSNRecord,
   SnResult,
   TraceabilityCheckResult,
   TraceabilityRecord,
@@ -300,8 +301,8 @@ export const mapRawLine = (raw: any): ReturnBillLine => {
     okQty !== null
       ? okQty
       : movementStatus === GOODS_MOVEMENT_STATUS_DONE
-      ? billCount
-      : 0;
+        ? billCount
+        : 0;
 
   return {
     // the plan row id (planId of the save), the GUID is the answer of today
@@ -494,11 +495,11 @@ export async function checkSNTraceability(
   const rawResult = pickText(res, ['result', 'Result']).trim().toUpperCase();
   const result: SnResult | '' =
     rawResult === 'A' ||
-    rawResult === 'B' ||
-    rawResult === 'C' ||
-    rawResult === 'D' ||
-    rawResult === 'E' ||
-    rawResult === 'S'
+      rawResult === 'B' ||
+      rawResult === 'C' ||
+      rawResult === 'D' ||
+      rawResult === 'E' ||
+      rawResult === 'S'
       ? (rawResult as SnResult)
       : '';
   const hasResult = rawResult.length > 0;
@@ -517,9 +518,8 @@ export async function checkSNTraceability(
     : !hasResult && !traceabilityExists;
   const unknownResultMessage =
     hasResult && !result
-      ? `Unexpected SN validation result: ${rawResult}${
-          message ? ` (${message})` : ''
-        }`
+      ? `Unexpected SN validation result: ${rawResult}${message ? ` (${message})` : ''
+      }`
       : '';
   const fallbackMessage = 'SN not found, please scan the EAN';
   const responseMessage = unknownResultMessage || message;
@@ -738,4 +738,37 @@ export async function submitReturnWithEAN(
     }),
   );
   return mapSaveResponse(envelope.data || {});
+}
+export async function getScannedSNs(
+  ctx: ApiContext,
+  payload: {
+    returnBillCode: string;
+    warehouseCode: string;
+    modelCode: string;
+  },
+): Promise<ScannedSNRecord[]> {
+  const returnBillCode = payload.returnBillCode.trim();
+  const warehouseCode = payload.warehouseCode.trim();
+  const modelCode = payload.modelCode.trim();
+  if (!returnBillCode || !warehouseCode || !modelCode) {
+    throw new Error(
+      'returnBillCode, warehouseCode and modelCode are required.',
+    );
+  }
+
+  const envelope = await requestGet(ctx, `${API_PATH}/GetScannedSNs`, {
+    returnBillCode,
+    warehouseCode,
+    modelCode,
+    ...getOperateSign(ctx),
+  });
+
+  const rows: any[] = Array.isArray(envelope.data) ? envelope.data : [];
+  return rows.map(raw => ({
+    sn: pickText(raw, ['sn', 'SN']).trim().toUpperCase(),
+    model: pickText(raw, ['model', 'Model']).trim(),
+    outBillCode: pickText(raw, ['outBillCode', 'OutBillCode']),
+    sapMainBillCode: pickText(raw, ['sapMainBillCode', 'SapMainBillCode']),
+    source: pickText(raw, ['source', 'Source']),
+  }));
 }

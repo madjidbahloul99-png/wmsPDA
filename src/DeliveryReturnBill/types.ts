@@ -156,6 +156,17 @@ export interface TraceabilityRecord {
   goodsCount: string;
 }
 
+/** One SN already saved for the selected return bill/model (GetScannedSNs). */
+export interface ScannedSNRecord {
+  sn: string;
+  model: string;
+  /** WMS delivery bill the product went out with. */
+  outBillCode: string;
+  /** Return/SAP main bill (`systemDeliveryCode` in the database). */
+  sapMainBillCode: string;
+  source: string;
+}
+
 /** Context passed from page to page. */
 export interface ReturnContext {
   /** scanned SAP return bill */
