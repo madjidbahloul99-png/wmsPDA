@@ -327,10 +327,17 @@ export default function DeliveryReturnBillSelect({ navigation }: any) {
       const isSelected = selectedKey === item.key;
 
       // Blue when something was already returned, red when nothing was returned
+<<<<<<< HEAD
       // yet, black when the model is completed.
       let textColor = 'black';
       if (isCompleted) {
         textColor = 'black';
+=======
+      // yet, dark when the model is completed.
+      let textColor = '#1E293B';
+      if (isCompleted) {
+        textColor = '#1E293B';
+>>>>>>> de66a20fb6f55128ec66a4385c5c23c05e252c40
       } else if (row.diffQty > 0) {
         textColor = row.doneQty > 0 ? '#0052cc' : '#EF4444';
       }
